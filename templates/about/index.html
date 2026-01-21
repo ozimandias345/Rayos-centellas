@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Rutas Tijuana Pro</title>
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        tj: {
+                            primary: '#2563EB', // Azul Royal
+                            secondary: '#F59E0B', // Ambar (Transporte)
+                            dark: '#1E293B',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        
+        #map {
+            height: 100vh;
+            width: 100%;
+            z-index: 0;
+        }
+
+        /* Panel Flotante Mejorado */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.90);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+        }
+
+        /* Scrollbar personalizada para las instrucciones */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 10px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Marcadores CSS Personalizados */
+        .marker-pin {
+            width: 30px;
+            height: 30px;
+            border-radius: 50% 50% 50% 0;
+            position: absolute;
+            transform: rotate(-45deg);
+            left: 50%;
+            top: 50%;
+            margin: -15px 0 0 -15px;
+            box-shadow: 0 3px 6px rgba(0,0,0,0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: bounceIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        
+        .marker-pin::after {
+            content: '';
+            width: 14px;
+            height: 14px;
+            margin: 8px 0 0 8px; /* centering fix due to rotation */
+            background: #fff;
+            position: absolute;
+            border-radius: 50%;
+        }
+
+        .marker-icon-svg {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            z-index: 10;
+            transform: rotate(45deg); /* Counter rotate icon */
+            color: white; /* No se verá por el ::after blanco, pero por si acaso */
+        }
+        
+        /* Colores de Marcadores */
+        .marker-start { background: #10B981; } /* Emerald 500 */
+        .marker-end { background: #EF4444; }   /* Red 500 */
+
+        @keyframes bounceIn {
+            0% { transform: rotate(-45deg) scale(0); opacity: 0; }
+            80% { transform: rotate(-45deg) scale(1.1); opacity: 1; }
+            100% { transform: rotate(-45deg) scale(1); opacity: 1; }
+        }
+
+        /* Animación de carga */
+        .loader-bar {
+            height: 3px;
+            width: 100%;
+            background: #e2e8f0;
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            overflow: hidden;
+            border-radius: 0 0 12px 12px;
+            display: none;
+        }
+        .loader-bar::after {
+            content: '';
+            width: 40%;
+            height: 100%;
+            background: #2563EB;
+            position: absolute;
+            left: -40%;
+            animation: load 1s infinite linear;
+        }
+        @keyframes load {
+            0% { left: -40%; }
+            100% { left: 100%; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 overflow-hidden relative text-slate-800">
+
+    <!-- Sidebar / Panel de Control -->
+    <div class="absolute top-4 left-4 z-[1000] w-[92%] max-w-sm flex flex-col gap-3 transition-all duration-300 max-h-[90vh]">
+        
+        <!-- Tarjeta Principal -->
+        <div class="glass-panel rounded-2xl p-5 border border-white/50 relative overflow-hidden shadow-xl">
+            <!-- Header -->
+            <div class="flex items-center justify-between mb-5">
+                <div>
+                    <h1 class="text-xl font-bold text-slate-800 tracking-tight">Rutas Tijuana</h1>
+                    <p class="text-xs text-slate-500 font-medium">Planificador Urbano Inteligente</p>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="locateUser()" title="Mi Ubicación" class="p-2 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors text-slate-600">
+                        <i data-lucide="crosshair" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="resetApp()" title="Reiniciar" class="p-2 bg-slate-100 hover:bg-red-50 text-slate-600 hover:text-red-500 rounded-full transition-colors">
+                        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Selector de Modo de Transporte -->
+            <div class="flex bg-slate-100 p-1 rounded-lg mb-4">
+                <button id="mode-car" onclick="setMode('driving')" class="flex-1 flex items-center justify-center gap-2 py-1.5 text-sm font-medium rounded-md bg-white shadow-sm text-blue-600 transition-all">
+                    <i data-lucide="car" class="w-4 h-4"></i> Auto
+                </button>
+                <button id="mode-walk" onclick="setMode('walking')" class="flex-1 flex items-center justify-center gap-2 py-1.5 text-sm font-medium rounded-md text-slate-500 hover:text-slate-700 transition-all">
+                    <i data-lucide="footprints" class="w-4 h-4"></i> Caminar
+                </button>
+            </div>
+
+            <!-- Inputs de Origen / Destino -->
+            <div class="space-y-3 relative">
+                <!-- Línea conectora visual -->
+                <div class="absolute left-[15px] top-[18px] bottom-[18px] w-0.5 bg-gradient-to-b from-emerald-400 via-gray-300 to-red-400"></div>
+
+                <!-- Input Inicio -->
+                <div class="group relative">
+                    <div class="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-emerald-500 ring-4 ring-white z-10"></div>
+                    <input type="text" id="input-start" placeholder="¿Dónde iniciamos?" readonly 
+                           class="w-full pl-8 pr-3 py-2.5 bg-slate-50 border-0 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer font-medium placeholder:text-slate-400 truncate shadow-inner">
+                    <span id="label-start" class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 rounded hidden">A</span>
+                </div>
+
+                <!-- Input Destino -->
+                <div class="group relative">
+                    <div class="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-red-500 ring-4 ring-white z-10"></div>
+                    <input type="text" id="input-end" placeholder="Selecciona destino en mapa..." readonly 
+                           class="w-full pl-8 pr-3 py-2.5 bg-slate-50 border-0 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-blue-100 transition-all cursor-pointer font-medium placeholder:text-slate-400 truncate shadow-inner">
+                    <span id="label-end" class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-red-600 bg-red-50 px-1.5 rounded hidden">B</span>
+                </div>
+            </div>
+
+            <!-- Barra de carga inferior -->
+            <div id="loading-bar" class="loader-bar"></div>
+        </div>
+
+        <!-- Tarjeta de Resultados (Se expande al calcular) -->
+        <div id="results-card" class="glass-panel rounded-2xl p-0 border border-white/50 hidden shadow-xl flex flex-col max-h-[50vh]">
+            <!-- Resumen -->
+            <div class="p-4 border-b border-slate-100 bg-white/50">
+                <div class="flex items-end justify-between">
+                    <div>
+                        <p class="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-1">Tiempo Estimado</p>
+                        <h2 id="time-display" class="text-3xl font-bold text-slate-800 leading-none">-- min</h2>
+                    </div>
+                    <div class="text-right">
+                        <p id="dist-display" class="text-sm font-semibold text-slate-600">-- km</p>
+                        <p class="text-xs text-slate-400">Distancia</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Lista de Pasos (Instrucciones) -->
+            <div id="instructions-list" class="overflow-y-auto custom-scroll p-2 space-y-1 bg-white/30 text-sm">
+                <!-- Se llena dinámicamente -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor del Mapa -->
+    <div id="map"></div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        lucide.createIcons();
+
+        // --- Configuración Global ---
+        const TJ_COORDS = [32.5149, -117.0382]; 
+        let map;
+        let startMarker = null;
+        let endMarker = null;
+        let routeLayer = null;
+        let currentMode = 'driving'; // 'driving' or 'walking'
+
+        // --- Inicialización ---
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
+        });
+
+        function initMap() {
+            map = L.map('map', {
+                zoomControl: false // Movemos el zoom para que no estorbe
+            }).setView(TJ_COORDS, 13);
+
+            // Capa de Mapa: CartoDB Voyager (Mucho más limpio y moderno que OSM default)
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                subdomains: 'abcd',
+                maxZoom: 20
+            }).addTo(map);
+
+            // Controles de Zoom a la derecha
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            // Evento Click
+            map.on('click', handleMapClick);
+        }
+
+        // --- Lógica de Interacción ---
+        async function handleMapClick(e) {
+            const latlng = e.latlng;
+
+            if (!startMarker) {
+                // Set Inicio
+                startMarker = addCustomMarker(latlng, 'start');
+                await reverseGeocode(latlng, 'input-start');
+                document.getElementById('label-start').classList.remove('hidden');
+                blinkInput('input-end'); // Visual cue
+            } else if (!endMarker) {
+                // Set Destino
+                endMarker = addCustomMarker(latlng, 'end');
+                await reverseGeocode(latlng, 'input-end');
+                document.getElementById('label-end').classList.remove('hidden');
+                // Calcular ruta automáticamente
+                calculateRoute();
+            } else {
+                // Si ya hay ruta, mover el destino al nuevo click para facilitar cambios rápidos
+                map.removeLayer(endMarker);
+                endMarker = addCustomMarker(latlng, 'end');
+                await reverseGeocode(latlng, 'input-end');
+                calculateRoute();
+            }
+        }
+
+        // --- Marcadores HTML Personalizados ---
+        function addCustomMarker(latlng, type) {
+            const colorClass = type === 'start' ? 'marker-start' : 'marker-end';
+            
+            const customIcon = L.divIcon({
+                className: 'custom-div-icon',
+                html: `<div class="marker-pin ${colorClass}"></div>`,
+                iconSize: [30, 42],
+                iconAnchor: [15, 42]
+            });
+
+            const marker = L.marker(latlng, {
+                icon: customIcon,
+                draggable: true
+            }).addTo(map);
+
+            marker.on('dragend', async function(e) {
+                const newPos = marker.getLatLng();
+                const inputId = type === 'start' ? 'input-start' : 'input-end';
+                await reverseGeocode(newPos, inputId);
+                if (startMarker && endMarker) calculateRoute();
+            });
+
+            return marker;
+        }
+
+        // --- Geocoding Inverso (Coords -> Dirección de Calle) ---
+        async function reverseGeocode(latlng, inputId) {
+            const input = document.getElementById(inputId);
+            input.value = "Obteniendo dirección...";
+            input.parentElement.classList.add('opacity-70');
+
+            try {
+                // Usamos Nominatim con language español
+                const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latlng.lat}&lon=${latlng.lng}&zoom=18&addressdetails=1&accept-language=es`;
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                let address = "Ubicación desconocida";
+                if (data.address) {
+                    // Prioridad: Camino > Calle > Lugar > Suburbio
+                    const road = data.address.road || data.address.pedestrian || "";
+                    const suburb = data.address.neighbourhood || data.address.suburb || "";
+                    const city = data.address.city || "Tijuana";
+                    
+                    if(road) address = `${road}, ${suburb}`;
+                    else if(suburb) address = `${suburb}, ${city}`;
+                    else address = `${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`;
+                }
+
+                input.value = address;
+            } catch (e) {
+                console.error("Geocoding failed", e);
+                input.value = `${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}`;
+            } finally {
+                input.parentElement.classList.remove('opacity-70');
+            }
+        }
+
+        // --- Cálculo de Ruta ---
+        async function calculateRoute() {
+            if (!startMarker || !endMarker) return;
+
+            showLoading(true);
+            const start = startMarker.getLatLng();
+            const end = endMarker.getLatLng();
+
+            // OSRM URL
+            const url = `https://router.project-osrm.org/route/v1/${currentMode}/${start.lng},${start.lat};${end.lng},${end.lat}?overview=full&geometries=geojson&steps=true`;
+
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+
+                if (data.code !== 'Ok' || !data.routes.length) throw new Error("Sin ruta");
+
+                const route = data.routes[0];
+                renderRouteOnMap(route.geometry);
+                updateResultsUI(route);
+                renderInstructions(route.legs[0].steps);
+
+            } catch (error) {
+                console.error(error);
+                alert("No se pudo encontrar una ruta por calle entre estos puntos.");
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        function renderRouteOnMap(geometry) {
+            if (routeLayer) map.removeLayer(routeLayer);
+
+            const color = currentMode === 'driving' ? '#2563EB' : '#F59E0B'; // Azul o Naranja
+            
+            routeLayer = L.geoJSON(geometry, {
+                style: {
+                    color: color,
+                    weight: 6,
+                    opacity: 0.8,
+                    lineCap: 'round',
+                    lineJoin: 'round'
+                }
+            }).addTo(map);
+
+            map.fitBounds(routeLayer.getBounds(), { padding: [50, 150] }); // Padding extra abajo/izq para paneles
+        }
+
+        // --- UI Updates ---
+        function updateResultsUI(route) {
+            const card = document.getElementById('results-card');
+            card.classList.remove('hidden');
+            
+            const minutes = Math.round(route.duration / 60);
+            const km = (route.distance / 1000).toFixed(1);
+            
+            // Formato de tiempo bonito
+            let timeString = `${minutes} min`;
+            if (minutes > 60) {
+                const h = Math.floor(minutes / 60);
+                const m = minutes % 60;
+                timeString = `${h} h ${m} min`;
+            }
+
+            document.getElementById('time-display').innerText = timeString;
+            document.getElementById('dist-display').innerText = `${km} km`;
+            
+            // Color based on traffic/mode (simulado)
+            const timeDisplay = document.getElementById('time-display');
+            timeDisplay.className = `text-3xl font-bold leading-none ${currentMode === 'walking' ? 'text-amber-500' : 'text-blue-600'}`;
+        }
+
+        function renderInstructions(steps) {
+            const list = document.getElementById('instructions-list');
+            list.innerHTML = '';
+
+            steps.forEach(step => {
+                const item = document.createElement('div');
+                item.className = 'flex gap-3 p-2 hover:bg-slate-50 rounded transition-colors border-b border-slate-100 last:border-0';
+                
+                // Icono basado en el tipo de maniobra
+                let iconName = 'arrow-up';
+                const modifier = step.maneuver.modifier;
+                const type = step.maneuver.type;
+
+                if (type === 'turn') {
+                    if (modifier.includes('right')) iconName = 'corner-up-right';
+                    if (modifier.includes('left')) iconName = 'corner-up-left';
+                } else if (type === 'roundabout') {
+                    iconName = 'refresh-cw';
+                } else if (type === 'arrive') {
+                    iconName = 'map-pin';
+                }
+
+                // Generar HTML
+                const iconHtml = `<i data-lucide="${iconName}" class="w-5 h-5 text-slate-400 mt-0.5 flex-shrink-0"></i>`;
+                
+                // Nombre de la calle o instrucción
+                let text = step.name || "Continúa";
+                if(type === 'arrive') text = "Has llegado a tu destino";
+                
+                // Distancia del paso
+                const stepDist = step.distance < 1000 
+                    ? `${Math.round(step.distance)} m` 
+                    : `${(step.distance/1000).toFixed(1)} km`;
+
+                item.innerHTML = `
+                    ${iconHtml}
+                    <div class="flex-1">
+                        <p class="text-slate-700 leading-tight font-medium">${text}</p>
+                        <p class="text-xs text-slate-400 mt-0.5">${stepDist}</p>
+                    </div>
+                `;
+                list.appendChild(item);
+            });
+            lucide.createIcons();
+        }
+
+        // --- Utilidades ---
+        function setMode(mode) {
+            currentMode = mode;
+            
+            // Actualizar botones UI
+            const btnCar = document.getElementById('mode-car');
+            const btnWalk = document.getElementById('mode-walk');
+            
+            if (mode === 'driving') {
+                btnCar.className = "flex-1 flex items-center justify-center gap-2 py-1.5 text-sm font-medium rounded-md bg-white shadow-sm text-blue-600 transition-all";
+                btnWalk.className = "flex-1 flex items-center justify-center gap-2 py-1.5 text-sm font-medium rounded-md text-slate-500 hover:text-slate-700 transition-all";
+            } else {
+                btnCar.className = "flex-1 flex items-center justify-center gap-2 py-1.5 text-sm font-medium rounded-md text-slate-500 hover:text-slate-700 transition-all";
+                btnWalk.className = "flex-1 flex items-center justify-center gap-2 py-1.5 text-sm font-medium rounded-md bg-white shadow-sm text-amber-500 transition-all";
+            }
+
+            if (startMarker && endMarker) calculateRoute();
+        }
+
+        function showLoading(show) {
+            const bar = document.getElementById('loading-bar');
+            bar.style.display = show ? 'block' : 'none';
+        }
+
+        function blinkInput(id) {
+            const el = document.getElementById(id);
+            el.classList.add('bg-blue-50');
+            setTimeout(() => el.classList.remove('bg-blue-50'), 300);
+        }
+
+        function resetApp() {
+            if (startMarker) map.removeLayer(startMarker);
+            if (endMarker) map.removeLayer(endMarker);
+            if (routeLayer) map.removeLayer(routeLayer);
+            
+            startMarker = null;
+            endMarker = null;
+            routeLayer = null;
+
+            document.getElementById('input-start').value = '';
+            document.getElementById('input-end').value = '';
+            document.getElementById('results-card').classList.add('hidden');
+            document.getElementById('label-start').classList.add('hidden');
+            document.getElementById('label-end').classList.add('hidden');
+
+            map.flyTo(TJ_COORDS, 13);
+        }
+
+        function locateUser() {
+            if ("geolocation" in navigator) {
+                navigator.geolocation.getCurrentPosition(position => {
+                    const { latitude, longitude } = position.coords;
+                    map.flyTo([latitude, longitude], 15);
+                    // Opcional: Podríamos poner el StartMarker aquí automáticamente
+                }, () => {
+                    alert("No pudimos acceder a tu ubicación.");
+                });
+            } else {
+                alert("Geolocalización no soportada en este navegador.");
+            }
+        }
+    </script>
+</body>
+</html>
